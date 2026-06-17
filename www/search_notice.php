@@ -1,4 +1,41 @@
-<?php header('Content-Type: text/html; charset=UTF-8'); ?>
+<?php
+header('Content-Type: text/html; charset=UTF-8');
+
+require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/notice_repository.php';
+
+$conn = getConnection();
+$repository = new NoticeRepository($conn);
+
+if (isset($_GET['delete'])) {
+    if ($repository->delete((int) $_GET['delete'])) {
+        $success_message = '公告删除成功！';
+    } else {
+        $error_message = '删除失败: ' . $conn->error;
+    }
+}
+
+$page    = isset($_GET['page']) ? max(1, (int) $_GET['page']) : 1;
+$per_page = 8;
+$offset  = ($page - 1) * $per_page;
+
+$search_title    = trim((string) ($_GET['search_title'] ?? ''));
+$search_author   = trim((string) ($_GET['search_author'] ?? ''));
+$search_priority = trim((string) ($_GET['search_priority'] ?? ''));
+
+$filters = [
+    'title'    => $search_title,
+    'author'   => $search_author,
+    'priority' => $search_priority,
+];
+
+$total_records = $repository->countByFilters($filters);
+$total_pages   = $total_records > 0 ? (int) ceil($total_records / $per_page) : 0;
+$notices       = $repository->search($filters, $per_page, $offset);
+
+closeConnection($conn);
+$active = 'search_notice';
+?>
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -9,109 +46,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
 </head>
 <body>
-    <?php
-    require_once 'config.php';
-    
-    // 处理删除操作
-    if (isset($_GET['delete'])) {
-        $id = intval($_GET['delete']);
-        $conn = getConnection();
-        $stmt = $conn->prepare("DELETE FROM notices WHERE id = ?");
-        $stmt->bind_param("i", $id);
-        
-        if ($stmt->execute()) {
-            $success_message = "公告删除成功！";
-        } else {
-            $error_message = "删除失败: " . $conn->error;
-        }
-        
-        $stmt->close();
-        closeConnection($conn);
-    }
-    
-    // 分页设置
-    $page = isset($_GET['page']) ? intval($_GET['page']) : 1;
-    $per_page = 8;
-    $offset = ($page - 1) * $per_page;
-    
-    // 搜索条件
-    $search_title = isset($_GET['search_title']) ? sanitize($_GET['search_title']) : '';
-    $search_author = isset($_GET['search_author']) ? sanitize($_GET['search_author']) : '';
-    $search_priority = isset($_GET['search_priority']) ? sanitize($_GET['search_priority']) : '';
-    
-    // 构建查询
-    $conn = getConnection();
-    $where_clauses = [];
-    $params = [];
-    $types = '';
-    
-    if (!empty($search_title)) {
-        $where_clauses[] = "title LIKE ?";
-        $params[] = "%$search_title%";
-        $types .= 's';
-    }
-    
-    if (!empty($search_author)) {
-        $where_clauses[] = "author LIKE ?";
-        $params[] = "%$search_author%";
-        $types .= 's';
-    }
-    
-    if (!empty($search_priority)) {
-        $where_clauses[] = "priority = ?";
-        $params[] = $search_priority;
-        $types .= 's';
-    }
-    
-    $where_sql = !empty($where_clauses) ? "WHERE " . implode(" AND ", $where_clauses) : "";
-    
-    // 获取总记录数
-    $count_sql = "SELECT COUNT(*) as total FROM notices $where_sql";
-    if (!empty($params)) {
-        $count_stmt = $conn->prepare($count_sql);
-        $count_stmt->bind_param($types, ...$params);
-        $count_stmt->execute();
-        $total_result = $count_stmt->get_result();
-        $total_records = $total_result->fetch_assoc()['total'];
-        $count_stmt->close();
-    } else {
-        $total_result = $conn->query($count_sql);
-        $total_records = $total_result->fetch_assoc()['total'];
-    }
-    
-    $total_pages = ceil($total_records / $per_page);
-    
-    // 获取当前页数据
-    $sql = "SELECT * FROM notices $where_sql ORDER BY publish_date DESC LIMIT ? OFFSET ?";
-    $params[] = $per_page;
-    $params[] = $offset;
-    $types .= 'ii';
-    
-    $stmt = $conn->prepare($sql);
-    if (!empty($types)) {
-        $stmt->bind_param($types, ...$params);
-    }
-    $stmt->execute();
-    $result = $stmt->get_result();
-    ?>
-    
-    <!-- 导航栏 -->
-    <nav class="navbar">
-        <div class="container">
-            <div class="nav-brand">
-                <svg class="logo-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M19 3H5C3.89543 3 3 3.89543 3 5V19C3 20.1046 3.89543 21 5 21H19C20.1046 21 21 20.1046 21 19V5C21 3.89543 20.1046 3 19 3Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                    <path d="M7 7H17M7 12H17M7 17H13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                <h1>公告信息管理系统</h1>
-            </div>
-            <ul class="nav-menu">
-                <li><a href="index.php">首页</a></li>
-                <li><a href="add_notice.php">添加公告</a></li>
-                <li><a href="search_notice.php" class="active">查询公告</a></li>
-            </ul>
-        </div>
-    </nav>
+    <?php require __DIR__ . '/partials/navbar.php'; ?>
 
     <div class="container">
         <!-- 主要内容 -->
@@ -141,13 +76,13 @@
                     <div class="search-fields">
                         <div class="search-field">
                             <label for="search_title">标题</label>
-                            <input type="text" id="search_title" name="search_title" 
+                            <input type="text" id="search_title" name="search_title"
                                    value="<?php echo htmlspecialchars($search_title); ?>"
                                    placeholder="搜索标题...">
                         </div>
                         <div class="search-field">
                             <label for="search_author">发布人</label>
-                            <input type="text" id="search_author" name="search_author" 
+                            <input type="text" id="search_author" name="search_author"
                                    value="<?php echo htmlspecialchars($search_author); ?>"
                                    placeholder="搜索发布人...">
                         </div>
@@ -155,9 +90,9 @@
                             <label for="search_priority">优先级</label>
                             <select id="search_priority" name="search_priority">
                                 <option value="">全部</option>
-                                <option value="high" <?php echo $search_priority == 'high' ? 'selected' : ''; ?>>高</option>
-                                <option value="medium" <?php echo $search_priority == 'medium' ? 'selected' : ''; ?>>中</option>
-                                <option value="low" <?php echo $search_priority == 'low' ? 'selected' : ''; ?>>低</option>
+                                <option value="high" <?php echo $search_priority === 'high' ? 'selected' : ''; ?>>高</option>
+                                <option value="medium" <?php echo $search_priority === 'medium' ? 'selected' : ''; ?>>中</option>
+                                <option value="low" <?php echo $search_priority === 'low' ? 'selected' : ''; ?>>低</option>
                             </select>
                         </div>
                     </div>
@@ -185,7 +120,7 @@
 
             <!-- 公告列表 -->
             <div class="notices-table-container">
-                <?php if ($result->num_rows > 0): ?>
+                <?php if (!empty($notices)): ?>
                 <table class="notices-table">
                     <thead>
                         <tr>
@@ -199,23 +134,23 @@
                         </tr>
                     </thead>
                     <tbody>
-                        <?php while($row = $result->fetch_assoc()): ?>
+                        <?php foreach ($notices as $row): ?>
                         <tr>
                             <td><?php echo $row['id']; ?></td>
                             <td class="notice-title-cell">
                                 <?php echo htmlspecialchars($row['title']); ?>
                             </td>
                             <td class="notice-content-cell">
-                                <?php 
+                                <?php
                                 $content = htmlspecialchars($row['content']);
-                                echo mb_substr($content, 0, 60, 'UTF-8') . (mb_strlen($content, 'UTF-8') > 60 ? '...' : ''); 
+                                echo mb_substr($content, 0, 60, 'UTF-8') . (mb_strlen($content, 'UTF-8') > 60 ? '...' : '');
                                 ?>
                             </td>
                             <td><?php echo htmlspecialchars($row['author']); ?></td>
                             <td>
                                 <span class="priority-badge priority-<?php echo $row['priority']; ?>">
-                                    <?php 
-                                    echo ['high' => '高', 'medium' => '中', 'low' => '低'][$row['priority']]; 
+                                    <?php
+                                    echo ['high' => '高', 'medium' => '中', 'low' => '低'][$row['priority']];
                                     ?>
                                 </span>
                             </td>
@@ -226,8 +161,8 @@
                                         <path d="M11 4H4C3.46957 4 2.96086 4.21071 2.58579 4.58579C2.21071 4.96086 2 5.46957 2 6V20C2 20.5304 2.21071 21.0391 2.58579 21.4142C2.96086 21.7893 3.46957 22 4 22H18C18.5304 22 19.0391 21.7893 19.4142 21.4142C19.7893 21.0391 20 20.5304 20 20V13M18.5 2.5C18.8978 2.1022 19.4374 1.87868 20 1.87868C20.5626 1.87868 21.1022 2.1022 21.5 2.5C21.8978 2.8978 22.1213 3.43739 22.1213 4C22.1213 4.56261 21.8978 5.1022 21.5 5.5L12 15L8 16L9 12L18.5 2.5Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                                     </svg>
                                 </a>
-                                <a href="?delete=<?php echo $row['id']; ?>&page=<?php echo $page; ?><?php echo !empty($search_title) ? '&search_title=' . urlencode($search_title) : ''; ?><?php echo !empty($search_author) ? '&search_author=' . urlencode($search_author) : ''; ?><?php echo !empty($search_priority) ? '&search_priority=' . urlencode($search_priority) : ''; ?>" 
-                                   class="btn-icon-action delete" 
+                                <a href="?delete=<?php echo $row['id']; ?>&page=<?php echo $page; ?><?php echo !empty($search_title) ? '&search_title=' . urlencode($search_title) : ''; ?><?php echo !empty($search_author) ? '&search_author=' . urlencode($search_author) : ''; ?><?php echo !empty($search_priority) ? '&search_priority=' . urlencode($search_priority) : ''; ?>"
+                                   class="btn-icon-action delete"
                                    title="删除"
                                    onclick="return confirm('确定要删除这条公告吗？');">
                                     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -236,7 +171,7 @@
                                 </a>
                             </td>
                         </tr>
-                        <?php endwhile; ?>
+                        <?php endforeach; ?>
                     </tbody>
                 </table>
                 <?php else: ?>
@@ -258,7 +193,7 @@
                 if (!empty($search_author)) $query_params[] = 'search_author=' . urlencode($search_author);
                 if (!empty($search_priority)) $query_params[] = 'search_priority=' . urlencode($search_priority);
                 $query_string = !empty($query_params) ? '&' . implode('&', $query_params) : '';
-                
+
                 // 上一页
                 if ($page > 1): ?>
                     <a href="?page=<?php echo $page - 1; ?><?php echo $query_string; ?>" class="page-link">
@@ -268,26 +203,26 @@
                         上一页
                     </a>
                 <?php endif; ?>
-                
+
                 <?php
                 // 页码显示逻辑
                 $start_page = max(1, $page - 2);
                 $end_page = min($total_pages, $page + 2);
-                
+
                 if ($start_page > 1): ?>
                     <a href="?page=1<?php echo $query_string; ?>" class="page-number">1</a>
                     <?php if ($start_page > 2): ?>
                         <span class="page-ellipsis">...</span>
                     <?php endif; ?>
                 <?php endif; ?>
-                
+
                 <?php for ($i = $start_page; $i <= $end_page; $i++): ?>
-                    <a href="?page=<?php echo $i; ?><?php echo $query_string; ?>" 
+                    <a href="?page=<?php echo $i; ?><?php echo $query_string; ?>"
                        class="page-number <?php echo $i == $page ? 'active' : ''; ?>">
                         <?php echo $i; ?>
                     </a>
                 <?php endfor; ?>
-                
+
                 <?php if ($end_page < $total_pages): ?>
                     <?php if ($end_page < $total_pages - 1): ?>
                         <span class="page-ellipsis">...</span>
@@ -296,7 +231,7 @@
                         <?php echo $total_pages; ?>
                     </a>
                 <?php endif; ?>
-                
+
                 <!-- 下一页 -->
                 <?php if ($page < $total_pages): ?>
                     <a href="?page=<?php echo $page + 1; ?><?php echo $query_string; ?>" class="page-link">
@@ -317,10 +252,5 @@
             <p>&copy; 2024 公告信息管理系统. All rights reserved.</p>
         </div>
     </footer>
-
-    <?php
-    $stmt->close();
-    closeConnection($conn);
-    ?>
 </body>
 </html>
