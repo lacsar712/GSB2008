@@ -1,3 +1,9 @@
+<?php
+require_once __DIR__ . '/notice_repository.php';
+
+$stats = getNoticeStats();
+$recentNotices = getRecentNotices(6);
+?>
 <?php header('Content-Type: text/html; charset=UTF-8'); ?>
 <!DOCTYPE html>
 <html lang="zh-CN">
@@ -9,67 +15,32 @@
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
 </head>
 <body>
-    <!-- 导航栏 -->
-    <nav class="navbar">
-        <div class="container">
-            <div class="nav-brand">
-                <svg class="logo-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M19 3H5C3.89543 3 3 3.89543 3 5V19C3 20.1046 3.89543 21 5 21H19C20.1046 21 21 20.1046 21 19V5C21 3.89543 20.1046 3 19 3Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                    <path d="M7 7H17M7 12H17M7 17H13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                <h1>公告信息管理系统</h1>
-            </div>
-            <ul class="nav-menu">
-                <li><a href="index.php" class="active">首页</a></li>
-                <li><a href="add_notice.php">添加公告</a></li>
-                <li><a href="search_notice.php">查询公告</a></li>
-            </ul>
-        </div>
-    </nav>
+    <?php $active_page = 'index'; ?>
+    <?php require __DIR__ . '/partials/navbar.php'; ?>
 
     <div class="container">
-
-        <!-- 主要内容 -->
         <div class="main-content">
-            <!-- 欢迎横幅 -->
             <div class="welcome-banner">
                 <div class="banner-content">
                     <h2>欢迎使用公告信息管理系统</h2>
                     <p>高效管理您的公告信息，让信息传递更加便捷</p>
                 </div>
                 <div class="banner-stats">
-                    <?php
-                    require_once 'config.php';
-                    $conn = getConnection();
-                    
-                    // 获取统计数据
-                    $total_result = $conn->query("SELECT COUNT(*) as total FROM notices");
-                    $total = $total_result->fetch_assoc()['total'];
-                    
-                    $today_result = $conn->query("SELECT COUNT(*) as today FROM notices WHERE DATE(publish_date) = CURDATE()");
-                    $today = $today_result->fetch_assoc()['today'];
-                    
-                    $views_result = $conn->query("SELECT SUM(views) as total_views FROM notices");
-                    $total_views = $views_result->fetch_assoc()['total_views'] ?? 0;
-                    
-                    closeConnection($conn);
-                    ?>
                     <div class="stat-item">
-                        <div class="stat-number"><?php echo $total; ?></div>
+                        <div class="stat-number"><?php echo $stats['total']; ?></div>
                         <div class="stat-label">总公告数</div>
                     </div>
                     <div class="stat-item">
-                        <div class="stat-number"><?php echo $today; ?></div>
+                        <div class="stat-number"><?php echo $stats['today']; ?></div>
                         <div class="stat-label">今日发布</div>
                     </div>
                     <div class="stat-item">
-                        <div class="stat-number"><?php echo $total_views; ?></div>
+                        <div class="stat-number"><?php echo $stats['total_views']; ?></div>
                         <div class="stat-label">总浏览量</div>
                     </div>
                 </div>
             </div>
 
-            <!-- 快捷操作 -->
             <div class="quick-actions">
                 <h3>快捷操作</h3>
                 <div class="action-cards">
@@ -97,20 +68,15 @@
                 </div>
             </div>
 
-            <!-- 最新公告列表 -->
             <div class="recent-notices">
                 <div class="section-header">
                     <h3>最新公告</h3>
                     <a href="search_notice.php" class="view-all">查看全部 →</a>
                 </div>
                 <div class="notices-grid">
-                    <?php
-                    $conn = getConnection();
-                    $sql = "SELECT * FROM notices WHERE status = 'published' ORDER BY publish_date DESC LIMIT 6";
-                    $result = $conn->query($sql);
-                    
-                    if ($result->num_rows > 0) {
-                        while($row = $result->fetch_assoc()) {
+                    <?php if (count($recentNotices) > 0): ?>
+                        <?php foreach ($recentNotices as $row): ?>
+                            <?php
                             $priority_class = 'priority-' . $row['priority'];
                             $priority_text = [
                                 'high' => '高',
@@ -129,9 +95,9 @@
                                 </div>
                                 <h4 class="notice-title"><?php echo htmlspecialchars($row['title']); ?></h4>
                                 <p class="notice-excerpt">
-                                    <?php 
+                                    <?php
                                     $content = htmlspecialchars($row['content']);
-                                    echo mb_substr($content, 0, 80, 'UTF-8') . (mb_strlen($content, 'UTF-8') > 80 ? '...' : ''); 
+                                    echo mb_substr($content, 0, 80, 'UTF-8') . (mb_strlen($content, 'UTF-8') > 80 ? '...' : '');
                                     ?>
                                 </p>
                                 <div class="notice-footer">
@@ -151,19 +117,15 @@
                                     </span>
                                 </div>
                             </div>
-                            <?php
-                        }
-                    } else {
-                        echo '<p class="no-data">暂无公告信息</p>';
-                    }
-                    closeConnection($conn);
-                    ?>
+                        <?php endforeach; ?>
+                    <?php else: ?>
+                        <p class="no-data">暂无公告信息</p>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- 页脚 -->
     <footer class="footer">
         <div class="container">
             <p>&copy; 2024 公告信息管理系统. All rights reserved.</p>
