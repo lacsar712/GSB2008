@@ -1,4 +1,34 @@
-<?php header('Content-Type: text/html; charset=UTF-8'); ?>
+<?php
+header('Content-Type: text/html; charset=UTF-8');
+
+require_once 'notice_repository.php';
+
+$active_page = 'search';
+$success_message = null;
+$error_message = null;
+
+$repo = new NoticeRepository();
+
+if (isset($_GET['delete'])) {
+    $id = intval($_GET['delete']);
+    if ($repo->delete($id)) {
+        $success_message = "公告删除成功！";
+    } else {
+        $error_message = "删除失败: " . $repo->getError();
+    }
+}
+
+$page = isset($_GET['page']) ? intval($_GET['page']) : 1;
+$per_page = 8;
+$search_title = isset($_GET['search_title']) ? sanitize($_GET['search_title']) : '';
+$search_author = isset($_GET['search_author']) ? sanitize($_GET['search_author']) : '';
+$search_priority = isset($_GET['search_priority']) ? sanitize($_GET['search_priority']) : '';
+
+$result = $repo->search($search_title, $search_author, $search_priority, $page, $per_page);
+$total_records = $result['total_records'];
+$total_pages = $result['total_pages'];
+$notices = $result['notices'];
+?>
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -9,114 +39,11 @@
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
 </head>
 <body>
-    <?php
-    require_once 'config.php';
-    
-    // 处理删除操作
-    if (isset($_GET['delete'])) {
-        $id = intval($_GET['delete']);
-        $conn = getConnection();
-        $stmt = $conn->prepare("DELETE FROM notices WHERE id = ?");
-        $stmt->bind_param("i", $id);
-        
-        if ($stmt->execute()) {
-            $success_message = "公告删除成功！";
-        } else {
-            $error_message = "删除失败: " . $conn->error;
-        }
-        
-        $stmt->close();
-        closeConnection($conn);
-    }
-    
-    // 分页设置
-    $page = isset($_GET['page']) ? intval($_GET['page']) : 1;
-    $per_page = 8;
-    $offset = ($page - 1) * $per_page;
-    
-    // 搜索条件
-    $search_title = isset($_GET['search_title']) ? sanitize($_GET['search_title']) : '';
-    $search_author = isset($_GET['search_author']) ? sanitize($_GET['search_author']) : '';
-    $search_priority = isset($_GET['search_priority']) ? sanitize($_GET['search_priority']) : '';
-    
-    // 构建查询
-    $conn = getConnection();
-    $where_clauses = [];
-    $params = [];
-    $types = '';
-    
-    if (!empty($search_title)) {
-        $where_clauses[] = "title LIKE ?";
-        $params[] = "%$search_title%";
-        $types .= 's';
-    }
-    
-    if (!empty($search_author)) {
-        $where_clauses[] = "author LIKE ?";
-        $params[] = "%$search_author%";
-        $types .= 's';
-    }
-    
-    if (!empty($search_priority)) {
-        $where_clauses[] = "priority = ?";
-        $params[] = $search_priority;
-        $types .= 's';
-    }
-    
-    $where_sql = !empty($where_clauses) ? "WHERE " . implode(" AND ", $where_clauses) : "";
-    
-    // 获取总记录数
-    $count_sql = "SELECT COUNT(*) as total FROM notices $where_sql";
-    if (!empty($params)) {
-        $count_stmt = $conn->prepare($count_sql);
-        $count_stmt->bind_param($types, ...$params);
-        $count_stmt->execute();
-        $total_result = $count_stmt->get_result();
-        $total_records = $total_result->fetch_assoc()['total'];
-        $count_stmt->close();
-    } else {
-        $total_result = $conn->query($count_sql);
-        $total_records = $total_result->fetch_assoc()['total'];
-    }
-    
-    $total_pages = ceil($total_records / $per_page);
-    
-    // 获取当前页数据
-    $sql = "SELECT * FROM notices $where_sql ORDER BY publish_date DESC LIMIT ? OFFSET ?";
-    $params[] = $per_page;
-    $params[] = $offset;
-    $types .= 'ii';
-    
-    $stmt = $conn->prepare($sql);
-    if (!empty($types)) {
-        $stmt->bind_param($types, ...$params);
-    }
-    $stmt->execute();
-    $result = $stmt->get_result();
-    ?>
-    
-    <!-- 导航栏 -->
-    <nav class="navbar">
-        <div class="container">
-            <div class="nav-brand">
-                <svg class="logo-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M19 3H5C3.89543 3 3 3.89543 3 5V19C3 20.1046 3.89543 21 5 21H19C20.1046 21 21 20.1046 21 19V5C21 3.89543 20.1046 3 19 3Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                    <path d="M7 7H17M7 12H17M7 17H13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                <h1>公告信息管理系统</h1>
-            </div>
-            <ul class="nav-menu">
-                <li><a href="index.php">首页</a></li>
-                <li><a href="add_notice.php">添加公告</a></li>
-                <li><a href="search_notice.php" class="active">查询公告</a></li>
-            </ul>
-        </div>
-    </nav>
+    <?php require 'partials/navbar.php'; ?>
 
     <div class="container">
-        <!-- 主要内容 -->
         <div class="main-content">
-            <?php if (isset($success_message)): ?>
+            <?php if ($success_message): ?>
             <div class="alert alert-success">
                 <svg class="alert-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                     <path d="M9 12L11 14L15 10M21 12C21 16.9706 16.9706 21 12 21C7.02944 21 3 16.9706 3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -125,7 +52,7 @@
             </div>
             <?php endif; ?>
 
-            <?php if (isset($error_message)): ?>
+            <?php if ($error_message): ?>
             <div class="alert alert-error">
                 <svg class="alert-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                     <path d="M12 8V12M12 16H12.01M21 12C21 16.9706 16.9706 21 12 21C7.02944 21 3 16.9706 3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -134,7 +61,6 @@
             </div>
             <?php endif; ?>
 
-            <!-- 搜索表单 -->
             <div class="search-container">
                 <h2>查询公告</h2>
                 <form method="GET" action="" class="search-form">
@@ -178,14 +104,12 @@
                 </form>
             </div>
 
-            <!-- 结果统计 -->
             <div class="results-info">
                 <p>共找到 <strong><?php echo $total_records; ?></strong> 条公告，当前第 <strong><?php echo $page; ?></strong> / <strong><?php echo max(1, $total_pages); ?></strong> 页</p>
             </div>
 
-            <!-- 公告列表 -->
             <div class="notices-table-container">
-                <?php if ($result->num_rows > 0): ?>
+                <?php if (!empty($notices)): ?>
                 <table class="notices-table">
                     <thead>
                         <tr>
@@ -199,7 +123,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        <?php while($row = $result->fetch_assoc()): ?>
+                        <?php foreach ($notices as $row): ?>
                         <tr>
                             <td><?php echo $row['id']; ?></td>
                             <td class="notice-title-cell">
@@ -236,7 +160,7 @@
                                 </a>
                             </td>
                         </tr>
-                        <?php endwhile; ?>
+                        <?php endforeach; ?>
                     </tbody>
                 </table>
                 <?php else: ?>
@@ -249,7 +173,6 @@
                 <?php endif; ?>
             </div>
 
-            <!-- 分页 -->
             <?php if ($total_pages > 1): ?>
             <div class="pagination">
                 <?php
@@ -259,7 +182,6 @@
                 if (!empty($search_priority)) $query_params[] = 'search_priority=' . urlencode($search_priority);
                 $query_string = !empty($query_params) ? '&' . implode('&', $query_params) : '';
                 
-                // 上一页
                 if ($page > 1): ?>
                     <a href="?page=<?php echo $page - 1; ?><?php echo $query_string; ?>" class="page-link">
                         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -270,7 +192,6 @@
                 <?php endif; ?>
                 
                 <?php
-                // 页码显示逻辑
                 $start_page = max(1, $page - 2);
                 $end_page = min($total_pages, $page + 2);
                 
@@ -297,7 +218,6 @@
                     </a>
                 <?php endif; ?>
                 
-                <!-- 下一页 -->
                 <?php if ($page < $total_pages): ?>
                     <a href="?page=<?php echo $page + 1; ?><?php echo $query_string; ?>" class="page-link">
                         下一页
@@ -311,16 +231,6 @@
         </div>
     </div>
 
-    <!-- 页脚 -->
-    <footer class="footer">
-        <div class="container">
-            <p>&copy; 2024 公告信息管理系统. All rights reserved.</p>
-        </div>
-    </footer>
-
-    <?php
-    $stmt->close();
-    closeConnection($conn);
-    ?>
+    <?php require 'partials/footer.php'; ?>
 </body>
 </html>
